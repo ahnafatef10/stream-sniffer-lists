@@ -1,0 +1,52 @@
+# Copies AdGuard's filter lists to this repository's GitHub Pages site once a day.
+# The files are copied as they are. Nothing in them is changed.
+name: Update AdGuard lists
+
+on:
+  schedule:
+    - cron: "23 3 * * *"   # every day at 03:23 UTC
+  workflow_dispatch:       # also lets you press "Run workflow" by hand
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download the four lists
+        run: |
+          mkdir -p site/filters
+          for id in 2 11 3 14; do
+            curl -fsSL --retry 3 --max-time 180 \
+              -A "StreamSniffer-list-copy" \
+              -o "site/filters/$id.txt" \
+              "https://filters.adtidy.org/extension/chromium/filters/$id.txt"
+            size=$(wc -c < "site/filters/$id.txt")
+            echo "List $id: $size bytes"
+            if [ "$size" -lt 10000 ]; then
+              echo "List $id looks wrong (too small). Stopping, so the old copy stays online."
+              exit 1
+            fi
+          done
+
+      - name: Add the license and the notice
+        run: cp LICENSE README.md site/
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@v5
